@@ -262,6 +262,11 @@ static ssize_t _convolutional_sse_decode(correct_convolutional_sse *sse_conv,
                                          size_t num_encoded_bits, size_t num_encoded_bytes,
                                          uint8_t *msg, const soft_t *soft_encoded) {
     correct_convolutional *conv = &sse_conv->base_conv;
+    ssize_t sets = convolutional_decode_sets(conv, num_encoded_bits);
+    if (sets <= 0) {
+        return sets;
+    }
+
     if (!conv->has_init_decode) {
         uint64_t max_error_per_input = conv->rate * soft_max;
         // sse implementation unfortunately uses signed math on our unsigned values
@@ -271,7 +276,6 @@ static ssize_t _convolutional_sse_decode(correct_convolutional_sse *sse_conv,
                                        renormalize_interval);
     }
 
-    size_t sets = num_encoded_bits / conv->rate;
     // XXX fix this vvvvvv
     size_t decoded_len_bytes = num_encoded_bytes;
     bit_writer_reconfigure(conv->bit_writer, msg, decoded_len_bytes);
@@ -282,7 +286,7 @@ static ssize_t _convolutional_sse_decode(correct_convolutional_sse *sse_conv,
     // no outputs are generated during warmup
     convolutional_decode_warmup(conv, sets, soft_encoded);
     convolutional_sse_decode_inner(sse_conv, sets, soft_encoded);
-    convolutional_decode_tail(conv, sets, soft_encoded);
+    convolutional_decode_tail(conv, sets, num_encoded_bits / conv->rate, soft_encoded);
 
     history_buffer_flush(conv->history_buffer, conv->bit_writer);
 

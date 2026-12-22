@@ -137,9 +137,10 @@ static void test_rs_parameters(void) {
     }
 }
 
-// first and last coefficient are set, the others are arbitrary
+// first and last coefficient are set, the others are arbitrary. the first two polynomials must not
+//   share a factor, otherwise even a perfectly received message has no unique decoding
 static void fill_poly(correct_convolutional_polynomial_t *poly, size_t rate, size_t order) {
-    static const uint16_t bits[] = {0x5b5a, 0x2cd2, 0x6f36, 0x3a9c, 0x71e6, 0x1d74, 0x4eb8, 0x65ca};
+    static const uint16_t bits[] = {0x5b5a, 0x180e, 0x6f36, 0x3a9c, 0x71e6, 0x1d74, 0x4eb8, 0x65ca};
     for (size_t i = 0; i < rate; i++) {
         unsigned int high = 1u << (order - 1);
         poly[i] = (uint16_t)(high | 1 | (bits[i % 8] & (high - 1)));
@@ -198,6 +199,83 @@ static void test_conv_encode(size_t rate, size_t order) {
     correct_convolutional_destroy(conv);
 }
 
+// every buffer has exactly the size it needs so that a sanitizer can find invalid accesses
+static void test_conv_decode_length(size_t rate, size_t order, size_t msg_len) {
+    correct_convolutional_polynomial_t poly[8];
+    fill_poly(poly, rate, order);
+    correct_convolutional *conv = correct_convolutional_create(rate, order, poly);
+#ifdef HAVE_SSE
+    correct_convolutional_sse *sse = correct_convolutional_sse_create(rate, order, poly);
+#endif
+
+    size_t bits = correct_convolutional_encode_len(conv, msg_len);
+    uint8_t *msg = malloc(msg_len);
+    uint8_t *out = malloc(msg_len);
+    uint8_t *encoded = malloc((bits + 7) / 8);
+    uint8_t *soft = malloc(bits);
+    for (size_t i = 0; i < msg_len; i++) {
+        msg[i] = (uint8_t)rand();
+    }
+    correct_convolutional_encode(conv, msg, msg_len, encoded);
+    for (size_t i = 0; i < bits; i++) {
+        soft[i] = read_bit(encoded, i) ? 255 : 0;
+    }
+
+    for (int variant = 0; variant < 4; variant++) {
+        ssize_t res = 0;
+        memset(out, 0, msg_len);
+        if (variant == 0) {
+            res = correct_convolutional_decode(conv, encoded, bits, out);
+        } else if (variant == 1) {
+            res = correct_convolutional_decode_soft(conv, soft, bits, out);
+        } else {
+#ifdef HAVE_SSE
+            if (!sse) {
+                continue;
+            }
+            res = (variant == 2) ? correct_convolutional_sse_decode(sse, encoded, bits, out)
+                                 : correct_convolutional_sse_decode_soft(sse, soft, bits, out);
+#else
+            continue;
+#endif
+        }
+        CHECK(res == (ssize_t)msg_len && memcmp(msg, out, msg_len) == 0,
+              "rate %zu order %zu msg_len %zu variant %d: returned %zd", rate, order, msg_len,
+              variant, res);
+    }
+
+    free(msg);
+    free(out);
+    free(encoded);
+    free(soft);
+    correct_convolutional_destroy(conv);
+#ifdef HAVE_SSE
+    if (sse) {
+        correct_convolutional_sse_destroy(sse);
+    }
+#endif
+}
+
+static void test_conv_truncated(size_t order) {
+    correct_convolutional_polynomial_t poly[2];
+    fill_poly(poly, 2, order);
+    correct_convolutional *conv = correct_convolutional_create(2, order, poly);
+    for (size_t bits = 0; bits < 2 * (order + 7); bits += 2) {
+        uint8_t *encoded = calloc((bits + 7) / 8, 1);
+        uint8_t *soft = calloc(bits, 1);
+        uint8_t *out = malloc(0);
+        ssize_t expected = (bits < 2 * (order - 1)) ? -1 : 0;
+        ssize_t res = correct_convolutional_decode(conv, encoded, bits, out);
+        CHECK(res == expected, "order %zu, %zu bits: returned %zd", order, bits, res);
+        res = correct_convolutional_decode_soft(conv, soft, bits, out);
+        CHECK(res == expected, "order %zu, %zu soft bits: returned %zd", order, bits, res);
+        free(encoded);
+        free(soft);
+        free(out);
+    }
+    correct_convolutional_destroy(conv);
+}
+
 int main(void) {
     srand(1);
 
@@ -222,7 +300,14 @@ int main(void) {
     for (size_t rate = 2; rate <= 8; rate++) {
         for (size_t order = 4; order <= 16; order++) {
             test_conv_encode(rate, order);
+            test_conv_decode_length(rate, order, 0);
+            test_conv_decode_length(rate, order, 1);
+            test_conv_decode_length(rate, order, 2);
+            test_conv_decode_length(rate, order, 40);
         }
+    }
+    for (size_t order = 4; order <= 16; order++) {
+        test_conv_truncated(order);
     }
 
     if (failures) {

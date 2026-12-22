@@ -97,7 +97,9 @@ size_t correct_convolutional_encode(correct_convolutional *conv, const uint8_t *
  * length for msg.
  *
  * This function returns the number of bytes written to msg. If
- * it fails, it returns -1.
+ * it fails, it returns -1. This is also the case if the message is
+ * truncated, i.e. shorter than (order - 1) * inv_rate bits. If it
+ * is long enough but doesn't contain a full byte, 0 is returned.
  */
 ssize_t correct_convolutional_decode(correct_convolutional *conv, const uint8_t *encoded,
                                      size_t num_encoded_bits, uint8_t *msg);
@@ -121,7 +123,9 @@ ssize_t correct_convolutional_decode(correct_convolutional *conv, const uint8_t 
  * length for msg.
  *
  * This function returns the number of bytes written to msg. If
- * it fails, it returns -1.
+ * it fails, it returns -1. This is also the case if the message is
+ * truncated, i.e. shorter than (order - 1) * inv_rate bits. If it
+ * is long enough but doesn't contain a full byte, 0 is returned.
  */
 ssize_t correct_convolutional_decode_soft(correct_convolutional *conv,
                                           const correct_convolutional_soft_t *encoded,

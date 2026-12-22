@@ -204,7 +204,7 @@ void bit_reader_reconfigure(bit_reader_t *r, const uint8_t *bytes, size_t len) {
     r->len = len;
 
     r->current_byte_len = 8;
-    r->current_byte = bytes[0];
+    r->current_byte = len ? bytes[0] : 0;
     r->byte_index = 0;
 }
 

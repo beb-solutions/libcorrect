@@ -172,8 +172,10 @@ void convolutional_decode_inner(correct_convolutional *conv, unsigned int sets,
     }
 }
 
+// sets beyond received_sets haven't been received, see convolutional_decode_sets
 void convolutional_decode_tail(correct_convolutional *conv, unsigned int sets,
-                               const uint8_t *soft) {
+                               unsigned int received_sets, const uint8_t *soft) {
+    static const uint8_t zeros[CORRECT_MAX_RATE] = {0};
     // flush state registers
     // now we only shift in 0s, skipping 1-successors
     shift_register_t highbit = 1 << (conv->order - 1);
@@ -189,19 +191,19 @@ void convolutional_decode_tail(correct_convolutional *conv, unsigned int sets,
         // calculate the distance from all output states to our sliced bits
         distance_t *distances = conv->distances;
         if (soft) {
+            const uint8_t *soft_set = (i < received_sets) ? soft + i * conv->rate : zeros;
             if (conv->soft_measurement == CORRECT_SOFT_LINEAR) {
                 for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_linear(j, soft + i * conv->rate, conv->rate);
+                    distances[j] = metric_soft_distance_linear(j, soft_set, conv->rate);
                 }
             } else {
                 for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_quadratic(j, soft + i * conv->rate, conv->rate);
+                    distances[j] = metric_soft_distance_quadratic(j, soft_set, conv->rate);
                 }
             }
         } else {
-            unsigned int out = bit_reader_read(conv->bit_reader, conv->rate);
+            unsigned int out =
+                (i < received_sets) ? bit_reader_read(conv->bit_reader, conv->rate) : 0;
             for (unsigned int i = 0; i < 1 << (conv->rate); i++) {
                 distances[i] = metric_distance(i, out);
             }
@@ -262,16 +264,37 @@ void _convolutional_decode_init(correct_convolutional *conv, unsigned int min_tr
     conv->errors = error_buffer_create(conv->numstates);
 }
 
+// how many sets do we have to process in order to decode a message of this length?
+// returns -1 if the message is truncated and 0 if it doesn't contain a single byte
+ssize_t convolutional_decode_sets(correct_convolutional *conv, size_t num_encoded_bits) {
+    size_t received_sets = num_encoded_bits / conv->rate;
+    // every message ends with order - 1 sets which flush the shift register
+    size_t flush_sets = conv->order - 1;
+    if (received_sets < flush_sets) {
+        return -1;
+    }
+    if (received_sets < flush_sets + 8) {
+        return 0;
+    }
+    // warmup and tail process flush_sets each. if the message is shorter than that, extend it
+    // with 0s. that's what the encoder yields once its shift register has been flushed
+    return (received_sets < 2 * flush_sets) ? 2 * flush_sets : received_sets;
+}
+
 static ssize_t _convolutional_decode(correct_convolutional *conv, size_t num_encoded_bits,
                                      size_t num_encoded_bytes, uint8_t *msg,
                                      const soft_t *soft_encoded) {
+    ssize_t sets = convolutional_decode_sets(conv, num_encoded_bits);
+    if (sets <= 0) {
+        return sets;
+    }
+
     if (!conv->has_init_decode) {
         uint64_t max_error_per_input = conv->rate * soft_max;
         unsigned int renormalize_interval = distance_max / max_error_per_input;
         _convolutional_decode_init(conv, 5 * conv->order, 15 * conv->order, renormalize_interval);
     }
 
-    size_t sets = num_encoded_bits / conv->rate;
     // XXX fix this vvvvvv
     size_t decoded_len_bytes = num_encoded_bytes;
     bit_writer_reconfigure(conv->bit_writer, msg, decoded_len_bytes);
@@ -282,7 +305,7 @@ static ssize_t _convolutional_decode(correct_convolutional *conv, size_t num_enc
     // no outputs are generated during warmup
     convolutional_decode_warmup(conv, sets, soft_encoded);
     convolutional_decode_inner(conv, sets, soft_encoded);
-    convolutional_decode_tail(conv, sets, soft_encoded);
+    convolutional_decode_tail(conv, sets, num_encoded_bits / conv->rate, soft_encoded);
 
     history_buffer_flush(conv->history_buffer, conv->bit_writer);
 
