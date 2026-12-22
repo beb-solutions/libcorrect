@@ -55,6 +55,12 @@ set_target_properties(edge_cases_test_runner PROPERTIES RUNTIME_OUTPUT_DIRECTORY
 add_test(NAME edge_cases_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tests" COMMAND edge_cases_test_runner)
 set(all_test_runners ${all_test_runners} edge_cases_test_runner)
 
+add_executable(edge_cases_shim_test_runner EXCLUDE_FROM_ALL edge-cases-shim.c)
+target_link_libraries(edge_cases_shim_test_runner correct_static fec_shim_static "${LIBM}")
+set_target_properties(edge_cases_shim_test_runner PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+add_test(NAME edge_cases_shim_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tests" COMMAND edge_cases_shim_test_runner)
+set(all_test_runners ${all_test_runners} edge_cases_shim_test_runner)
+
 add_custom_target(test_runners DEPENDS ${all_test_runners})
 add_custom_target(check COMMAND ${CMAKE_CTEST_COMMAND} DEPENDS test_runners)
 enable_testing()

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "fec_shim.h"
+#include "correct/reed-solomon.h"
 
 typedef struct {
     correct_reed_solomon *rs;
@@ -51,15 +52,38 @@ void encode_rs_char(void *rs, const unsigned char *msg, unsigned char *parity) {
     memcpy(parity, shim->msg_out + shim->msg_length, shim->num_roots);
 }
 
-void decode_rs_char(void *rs, unsigned char *block, int *erasure_locations,
-                    int num_erasures) {
+int decode_rs_char(void *rs, unsigned char *block, int *erasure_locations,
+                   int num_erasures) {
     reed_solomon_shim *shim = (reed_solomon_shim *)rs;
-    for (int i = 0; i < num_erasures; i++) {
-        shim->erasures[i] = (uint8_t)(erasure_locations[i]) - shim->pad;
+    if (num_erasures < 0 || (unsigned int)num_erasures > shim->num_roots) {
+        return -1;
     }
-    correct_reed_solomon_decode_with_erasures(shim->rs, block, shim->block_length,
-                                              shim->erasures, num_erasures,
-                                              block);
+    for (int i = 0; i < num_erasures; i++) {
+        // libfec's locations include the padding, ours don't
+        int location = erasure_locations[i] - (int)shim->pad;
+        if (location < 0 || location >= (int)shim->block_length) {
+            return -1;
+        }
+        shim->erasures[i] = (uint8_t)location;
+    }
+    ssize_t msg_length = correct_reed_solomon_decode_with_erasures(
+        shim->rs, block, shim->block_length, shim->erasures, num_erasures, shim->msg_out);
+    if (msg_length < 0) {
+        return -1;
+    }
+
+    // the decoder leaves the whole corrected block behind, last byte first
+    // use it to correct the parity as well and to count the corrections
+    const uint8_t *corrected = shim->rs->received_polynomial.coeff;
+    int num_corrected = 0;
+    for (unsigned int i = 0; i < shim->block_length; i++) {
+        uint8_t symbol = corrected[shim->block_length - (i + 1)];
+        if (block[i] != symbol) {
+            block[i] = symbol;
+            num_corrected++;
+        }
+    }
+    return num_corrected;
 }
 
 typedef struct {
