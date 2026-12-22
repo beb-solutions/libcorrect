@@ -1,4 +1,7 @@
 #include "correct/reed-solomon/reed-solomon.h"
+#ifdef HAVE_NEON
+#include "correct/reed-solomon/neon.h"
+#endif
 
 // coeff must be of size nroots + 1
 // e.g. 2 roots (x + alpha)(x + alpha^2) yields a poly with 3 terms x^2 + g0*x + g1
@@ -35,6 +38,12 @@ correct_reed_solomon *correct_reed_solomon_create(field_operation_t primitive_po
 
     rs->has_init_decode = false;
 
+#ifdef HAVE_NEON
+    // the NEON encoder only writes the lowest min_distance coefficients
+    memset(rs->encoded_remainder.coeff, 0, rs->block_length * sizeof(field_element_t));
+    reed_solomon_neon_encoder_create(rs);
+#endif
+
     return rs;
 }
 
@@ -65,9 +74,13 @@ void correct_reed_solomon_destroy(correct_reed_solomon *rs) {
             free(rs->element_exp[i]);
         }
         free(rs->element_exp);
+        free(rs->error_location_lut);
         polynomial_destroy(rs->init_from_roots_scratch[0]);
         polynomial_destroy(rs->init_from_roots_scratch[1]);
     }
+#ifdef HAVE_NEON
+    reed_solomon_neon_destroy(rs);
+#endif
     free(rs);
 }
 

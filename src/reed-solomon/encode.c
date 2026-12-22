@@ -1,10 +1,23 @@
 #include "correct/reed-solomon/encode.h"
+#ifdef HAVE_NEON
+#include "correct/reed-solomon/neon.h"
+#endif
 
 ssize_t correct_reed_solomon_encode(correct_reed_solomon *rs, const uint8_t *msg, size_t msg_length, uint8_t *encoded) {
     if (msg_length > rs->message_length) {
         return -1;
     }
 
+#ifdef HAVE_NEON
+    uint8_t remainder[256];
+    reed_solomon_neon_remainder(rs, msg, msg_length, remainder);
+    memmove(encoded, msg, msg_length);
+    memcpy(encoded + msg_length, remainder, rs->min_distance);
+    // only needed by correct_reed_solomon_debug_print
+    for (unsigned int i = 0; i < rs->min_distance; i++) {
+        rs->encoded_remainder.coeff[i] = remainder[rs->min_distance - (i + 1)];
+    }
+#else
     size_t pad_length = rs->message_length - msg_length;
     for (unsigned int i = 0; i < msg_length; i++) {
         // message goes from high order to low order but libcorrect polynomials go low to high
@@ -29,6 +42,7 @@ ssize_t correct_reed_solomon_encode(correct_reed_solomon *rs, const uint8_t *msg
     for (unsigned int i = 0; i < rs->min_distance; i++) {
         encoded[msg_length + i] = rs->encoded_remainder.coeff[rs->min_distance - (i + 1)];
     }
+#endif
 
     return msg_length + rs->min_distance;
 }

@@ -1,5 +1,9 @@
 #include "correct/reed-solomon/encode.h"
+#ifdef HAVE_NEON
+#include "correct/reed-solomon/neon.h"
+#endif
 
+#ifndef HAVE_NEON
 // calculate all syndromes of the received polynomial at the roots of the generator
 // because we're evaluating at the roots of the generator, and because the transmitted
 //   polynomial was made to be a product of the generator, we know that the transmitted
@@ -26,6 +30,7 @@ static bool reed_solomon_find_syndromes(field_t field, polynomial_t msgpoly, fie
     }
     return all_zero;
 }
+#endif
 
 // Berlekamp-Massey algorithm to find LFSR that describes syndromes
 // returns number of errors and writes the error locator polynomial to rs->error_locator
@@ -203,34 +208,21 @@ void reed_solomon_find_error_values(correct_reed_solomon *rs) {
 // a) an error is located outside of the received block. shortened blocks are padded with 0s which
 //   are never transmitted, so there can't be an error in there
 // b) two errors share a location, e.g. an error was found on top of an erasure
-bool reed_solomon_find_error_locations(field_t field, field_logarithm_t generator_root_gap,
-                                       field_element_t *error_roots, field_logarithm_t *error_locations,
+bool reed_solomon_find_error_locations(field_t field, const uint16_t *error_location_lut,
+                                       const field_element_t *error_roots,
+                                       field_logarithm_t *error_locations,
                                        unsigned int num_errors, size_t encoded_length) {
     for (unsigned int i = 0; i < num_errors; i++) {
         // the error roots are the reciprocals of the error locations, so div 1 by them
-
-        // we do mod 255 here because the log table aliases at index 1
-        // the log of 1 is both 0 and 255 (alpha^255 = alpha^0 = 1)
-        // for most uses it makes sense to have log(1) = 255, but in this case
-        // we're interested in a byte index, and the 255th index is not even valid
-        // just wrap it back to 0
-
         if (error_roots[i] == 0) {
             return false;
         }
 
-        bool found = false;
-        field_operation_t loc = field_div(field, 1, error_roots[i]);
-        for (field_operation_t j = 0; j < 256; j++) {
-            if (field_pow(field, j, generator_root_gap) == loc) {
-                error_locations[i] = field.log[j];
-                found = true;
-                break;
-            }
-        }
-        if (!found || error_locations[i] >= encoded_length) {
+        uint16_t location = error_location_lut[field_div(field, 1, error_roots[i])];
+        if (location == CORRECT_RS_NO_LOCATION || location >= encoded_length) {
             return false;
         }
+        error_locations[i] = (field_logarithm_t)location;
         for (unsigned int j = 0; j < i; j++) {
             if (error_locations[j] == error_locations[i]) {
                 return false;
@@ -238,6 +230,25 @@ bool reed_solomon_find_error_locations(field_t field, field_logarithm_t generato
         }
     }
     return true;
+}
+
+// invert the mapping from locations to the reciprocals of the error roots, see
+//   reed_solomon_find_error_roots_from_locations
+static uint16_t *reed_solomon_build_error_location_lut(field_t field,
+                                                       field_logarithm_t generator_root_gap) {
+    uint16_t *lut = malloc(256 * sizeof(uint16_t));
+    for (unsigned int i = 0; i < 256; i++) {
+        lut[i] = CORRECT_RS_NO_LOCATION;
+    }
+    for (field_operation_t i = 0; i < 256; i++) {
+        field_element_t loc = field_pow(field, i, generator_root_gap);
+        // if there's more than one candidate then the first one counts. in particular, 0 comes
+        //   before 1 and has log 0, whereas the log of 1 is 255, which isn't a valid location
+        if (lut[loc] == CORRECT_RS_NO_LOCATION) {
+            lut[loc] = field.log[i];
+        }
+    }
+    return lut;
 }
 
 // erasure method -- take given locations and convert to roots
@@ -275,11 +286,37 @@ static void reed_solomon_find_modified_syndromes(correct_reed_solomon *rs, field
     polynomial_mul(rs->field, error_locator, syndrome_poly, modified_syndrome_poly);
 }
 
+// calculate the syndromes of the received polynomial, returns true if all of them are zero
+static bool reed_solomon_syndromes_are_zero(correct_reed_solomon *rs, size_t encoded_length) {
+#ifdef HAVE_NEON
+    return reed_solomon_neon_find_syndromes(rs, encoded_length);
+#else
+    return reed_solomon_find_syndromes(rs->field, rs->received_polynomial, rs->generator_root_exp,
+                                       rs->syndromes, rs->min_distance);
+#endif
+}
+
+// find the roots of the error locator, returns false if there aren't as many as its order
+static bool reed_solomon_find_error_roots(correct_reed_solomon *rs, unsigned int num_skip) {
+#ifdef HAVE_NEON
+    return reed_solomon_neon_factorize_error_locator(rs, num_skip);
+#else
+    return reed_solomon_factorize_error_locator(rs->field, num_skip, rs->error_locator_log,
+                                                rs->error_roots, rs->element_exp);
+#endif
+}
+
 void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
     rs->has_init_decode = true;
     rs->syndromes = calloc(rs->min_distance, sizeof(field_element_t));
     rs->modified_syndromes = calloc(2 * rs->min_distance, sizeof(field_element_t));
+#ifdef HAVE_NEON
+    rs->received_polynomial = polynomial_create(rs->block_length - 1 + CORRECT_RS_NEON_PADDING);
+    rs->received_polynomial.order = rs->block_length - 1;
+    memset(rs->received_polynomial.coeff + rs->block_length, 0, CORRECT_RS_NEON_PADDING);
+#else
     rs->received_polynomial = polynomial_create(rs->block_length - 1);
+#endif
     rs->error_locator = polynomial_create(rs->min_distance);
     rs->error_locator_log = polynomial_create(rs->min_distance);
     rs->erasure_locator = polynomial_create(rs->min_distance);
@@ -314,6 +351,13 @@ void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
 
     rs->init_from_roots_scratch[0] = polynomial_create(rs->min_distance);
     rs->init_from_roots_scratch[1] = polynomial_create(rs->min_distance);
+
+    rs->error_location_lut =
+        reed_solomon_build_error_location_lut(rs->field, rs->generator_root_gap);
+
+#ifdef HAVE_NEON
+    reed_solomon_neon_decoder_create(rs);
+#endif
 }
 
 ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *encoded, size_t encoded_length,
@@ -350,8 +394,7 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
     }
 
 
-    bool all_zero = reed_solomon_find_syndromes(rs->field, rs->received_polynomial, rs->generator_root_exp,
-                                                rs->syndromes, rs->min_distance);
+    bool all_zero = reed_solomon_syndromes_are_zero(rs, encoded_length);
 
     if (all_zero) {
         // syndromes were all zero, so there was no error in the message
@@ -380,14 +423,14 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
     }
     rs->error_locator_log.order = rs->error_locator.order;
 
-    if (!reed_solomon_factorize_error_locator(rs->field, 0, rs->error_locator_log, rs->error_roots, rs->element_exp)) {
+    if (!reed_solomon_find_error_roots(rs, 0)) {
         // roots couldn't be found, so there were too many errors to deal with
         // RS has failed for this message
         return -1;
     }
 
-    if (!reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
-                                           rs->error_locator.order, encoded_length)) {
+    if (!reed_solomon_find_error_locations(rs->field, rs->error_location_lut, rs->error_roots,
+                                           rs->error_locations, rs->error_locator.order, encoded_length)) {
         return -1;
     }
 
@@ -472,8 +515,7 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     rs->erasure_locator =
         reed_solomon_find_error_locator_from_roots(rs->field, erasure_length, rs->error_roots, rs->erasure_locator, rs->init_from_roots_scratch);
 
-    bool all_zero = reed_solomon_find_syndromes(rs->field, rs->received_polynomial, rs->generator_root_exp,
-                                                rs->syndromes, rs->min_distance);
+    bool all_zero = reed_solomon_syndromes_are_zero(rs, encoded_length);
 
     if (all_zero) {
         // syndromes were all zero, so there was no error in the message
@@ -518,7 +560,7 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     }
     */
 
-    if (!reed_solomon_factorize_error_locator(rs->field, erasure_length, rs->error_locator_log, rs->error_roots, rs->element_exp)) {
+    if (!reed_solomon_find_error_roots(rs, erasure_length)) {
         // roots couldn't be found, so there were too many errors to deal with
         // RS has failed for this message
         free(syndrome_copy);
@@ -530,8 +572,8 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     polynomial_t placeholder_poly = rs->error_locator;
     rs->error_locator = temp_poly;
 
-    if (!reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
-                                           rs->error_locator.order, encoded_length)) {
+    if (!reed_solomon_find_error_locations(rs->field, rs->error_location_lut, rs->error_roots,
+                                           rs->error_locations, rs->error_locator.order, encoded_length)) {
         rs->error_locator = placeholder_poly;
         polynomial_destroy(temp_poly);
         free(syndrome_copy);
