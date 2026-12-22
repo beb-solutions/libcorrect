@@ -53,6 +53,51 @@ static void test_rs_full_order_locator(size_t num_roots) {
     correct_reed_solomon_destroy(rs);
 }
 
+// corrupt more bytes of a shortened block than can be corrected. whenever decoding claims success
+//   without returning the message, it must at least have found a different valid codeword
+static void test_rs_shortened_uncorrectable(size_t msg_len, size_t num_roots, size_t num_erasures) {
+    correct_reed_solomon *rs = rs_create(num_roots);
+    uint8_t msg[255], block[255], out[255], check[255], erasures[255];
+    size_t block_len = msg_len + num_roots;
+    size_t num_errors = (num_roots - num_erasures) / 2 + 1;
+    size_t invalid = 0;
+
+    for (size_t iter = 0; iter < 20000; iter++) {
+        for (size_t i = 0; i < msg_len; i++) {
+            msg[i] = (uint8_t)rand();
+        }
+        correct_reed_solomon_encode(rs, msg, msg_len, block);
+        size_t start = (size_t)rand();
+        for (size_t i = 0; i < num_erasures + num_errors; i++) {
+            size_t index = (start + i) % block_len;
+            block[index] ^= (uint8_t)(1 + rand() % 255);
+            if (i < num_erasures) {
+                erasures[i] = (uint8_t)index;
+            }
+        }
+
+        ssize_t res = correct_reed_solomon_decode_with_erasures(rs, block, block_len, erasures,
+                                                                num_erasures, out);
+        if (res < 0) {
+            continue;
+        }
+        // compare the received block to the codeword of the decoded message
+        correct_reed_solomon_encode(rs, out, msg_len, check);
+        size_t changed = 0;
+        for (size_t i = 0; i < block_len; i++) {
+            bool erased = false;
+            for (size_t j = 0; j < num_erasures; j++) {
+                erased = erased || erasures[j] == i;
+            }
+            changed += !erased && check[i] != block[i];
+        }
+        invalid += (size_t)res != msg_len || 2 * changed > num_roots - num_erasures;
+    }
+    CHECK(invalid == 0, "msg_len=%zu roots=%zu erasures=%zu: %zu bad blocks reported as decoded",
+          msg_len, num_roots, num_erasures, invalid);
+    correct_reed_solomon_destroy(rs);
+}
+
 int main(void) {
     srand(1);
 
@@ -60,6 +105,12 @@ int main(void) {
     for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
         test_rs_full_order_locator(roots[i]);
     }
+
+    test_rs_shortened_uncorrectable(8, 2, 0);
+    test_rs_shortened_uncorrectable(32, 4, 0);
+    test_rs_shortened_uncorrectable(32, 8, 0);
+    test_rs_shortened_uncorrectable(32, 8, 4);
+    test_rs_shortened_uncorrectable(100, 8, 0);
 
     if (failures) {
         printf("%d checks failed\n", failures);

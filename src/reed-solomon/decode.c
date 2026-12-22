@@ -199,9 +199,13 @@ void reed_solomon_find_error_values(correct_reed_solomon *rs) {
     }
 }
 
-void reed_solomon_find_error_locations(field_t field, field_logarithm_t generator_root_gap,
+// returns false if the locations can't be right, which means that decoding has failed
+// a) an error is located outside of the received block. shortened blocks are padded with 0s which
+//   are never transmitted, so there can't be an error in there
+// b) two errors share a location, e.g. an error was found on top of an erasure
+bool reed_solomon_find_error_locations(field_t field, field_logarithm_t generator_root_gap,
                                        field_element_t *error_roots, field_logarithm_t *error_locations,
-                                       unsigned int num_errors, unsigned int num_skip) {
+                                       unsigned int num_errors, size_t encoded_length) {
     for (unsigned int i = 0; i < num_errors; i++) {
         // the error roots are the reciprocals of the error locations, so div 1 by them
 
@@ -212,17 +216,28 @@ void reed_solomon_find_error_locations(field_t field, field_logarithm_t generato
         // just wrap it back to 0
 
         if (error_roots[i] == 0) {
-            continue;
+            return false;
         }
 
+        bool found = false;
         field_operation_t loc = field_div(field, 1, error_roots[i]);
         for (field_operation_t j = 0; j < 256; j++) {
             if (field_pow(field, j, generator_root_gap) == loc) {
                 error_locations[i] = field.log[j];
+                found = true;
                 break;
             }
         }
+        if (!found || error_locations[i] >= encoded_length) {
+            return false;
+        }
+        for (unsigned int j = 0; j < i; j++) {
+            if (error_locations[j] == error_locations[i]) {
+                return false;
+            }
+        }
     }
+    return true;
 }
 
 // erasure method -- take given locations and convert to roots
@@ -370,8 +385,10 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
         return -1;
     }
 
-    reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
-                                      rs->error_locator.order, 0);
+    if (!reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
+                                           rs->error_locator.order, encoded_length)) {
+        return -1;
+    }
 
     reed_solomon_find_error_values(rs);
 
@@ -497,8 +514,13 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     polynomial_t placeholder_poly = rs->error_locator;
     rs->error_locator = temp_poly;
 
-    reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
-                                      rs->error_locator.order, erasure_length);
+    if (!reed_solomon_find_error_locations(rs->field, rs->generator_root_gap, rs->error_roots, rs->error_locations,
+                                           rs->error_locator.order, encoded_length)) {
+        rs->error_locator = placeholder_poly;
+        polynomial_destroy(temp_poly);
+        free(syndrome_copy);
+        return -1;
+    }
 
     memcpy(rs->syndromes, syndrome_copy, rs->min_distance * sizeof(field_element_t));
 
