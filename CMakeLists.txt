@@ -32,7 +32,11 @@ endif()
 endif(MSVC)
 
 find_library(FEC fec)
-CHECK_LIBRARY_EXISTS(FEC dotprod "" HAVE_LIBFEC)
+find_path(FEC_INCLUDE_DIR fec.h)
+if(FEC AND FEC_INCLUDE_DIR)
+  # dotprod isn't part of our shim, so this tells the original libfec from it
+  check_library_exists("${FEC}" dotprod "" HAVE_LIBFEC)
+endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
   # Check if host machine can compile with SSE 4.1 intrinsic

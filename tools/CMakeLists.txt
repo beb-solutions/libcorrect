@@ -4,7 +4,8 @@ set(all_tools ${all_tools} rs_find_primitive_poly)
 
 if(HAVE_LIBFEC)
     add_executable(conv_find_libfec_poly EXCLUDE_FROM_ALL find_conv_libfec_poly.c)
-    target_link_libraries(conv_find_libfec_poly correct_static fec)
+    target_include_directories(conv_find_libfec_poly PRIVATE "${FEC_INCLUDE_DIR}")
+    target_link_libraries(conv_find_libfec_poly correct_static "${FEC}")
     set(all_tools ${all_tools} conv_find_libfec_poly)
 endif()
 
