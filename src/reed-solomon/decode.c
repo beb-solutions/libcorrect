@@ -318,7 +318,8 @@ void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
 
 ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *encoded, size_t encoded_length,
                                     uint8_t *msg) {
-    if (encoded_length > rs->block_length) {
+    // a block has to hold at least the parity bytes
+    if (encoded_length > rs->block_length || encoded_length < rs->min_distance) {
         return -1;
     }
 
@@ -411,7 +412,8 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
         return correct_reed_solomon_decode(rs, encoded, encoded_length, msg);
     }
 
-    if (encoded_length > rs->block_length) {
+    // a block has to hold at least the parity bytes
+    if (encoded_length > rs->block_length || encoded_length < rs->min_distance) {
         return -1;
     }
 

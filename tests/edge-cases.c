@@ -98,6 +98,18 @@ static void test_rs_shortened_uncorrectable(size_t msg_len, size_t num_roots, si
     correct_reed_solomon_destroy(rs);
 }
 
+static void test_rs_truncated(void) {
+    correct_reed_solomon *rs = rs_create(32);
+    uint8_t block[32] = {1}, out[255], erasures[] = {0};
+    for (size_t len = 0; len < 32; len++) {
+        ssize_t res = correct_reed_solomon_decode(rs, block, len, out);
+        CHECK(res == -1, "length %zu: returned %zd", len, res);
+        res = correct_reed_solomon_decode_with_erasures(rs, block, len, erasures, 1, out);
+        CHECK(res == -1, "length %zu with erasure: returned %zd", len, res);
+    }
+    correct_reed_solomon_destroy(rs);
+}
+
 int main(void) {
     srand(1);
 
@@ -111,6 +123,8 @@ int main(void) {
     test_rs_shortened_uncorrectable(32, 8, 0);
     test_rs_shortened_uncorrectable(32, 8, 4);
     test_rs_shortened_uncorrectable(100, 8, 0);
+
+    test_rs_truncated();
 
     if (failures) {
         printf("%d checks failed\n", failures);

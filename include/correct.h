@@ -229,6 +229,9 @@ ssize_t correct_reed_solomon_encode(correct_reed_solomon *rs, const uint8_t *msg
  * msg should be long enough to contain a decoded payload for
  * this encoded block.
  *
+ * encoded_length must be at least num_roots and at most 255,
+ * otherwise this function returns -1.
+ *
  * This function returns a positive number of bytes written to msg
  * if it has decoded or -1 if it has encountered an error.
  */
@@ -258,6 +261,9 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
  *
  * msg should be long enough to contain a decoded payload for
  * this encoded block.
+ *
+ * encoded_length must be at least num_roots and at most 255,
+ * otherwise this function returns -1.
  *
  * This function returns a positive number of bytes written to msg
  * if it has decoded or -1 if it has encountered an error.
