@@ -20,6 +20,7 @@ struct correct_convolutional {
     pair_lookup_t pair_lookup;
     history_buffer *history_buffer;
     error_buffer_t *errors;
+    uint8_t *neon_masks;        // NULL if the NEON decoder isn't used
 };
 
 correct_convolutional *_correct_convolutional_init(correct_convolutional *conv,

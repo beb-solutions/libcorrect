@@ -1,3 +1,5 @@
+#ifndef CORRECT_CONVOLUTIONAL_HISTORY_BUFFER
+#define CORRECT_CONVOLUTIONAL_HISTORY_BUFFER
 #include "correct/convolutional.h"
 #include "correct/convolutional/bit.h"
 
@@ -57,3 +59,4 @@ void history_buffer_process_skip(history_buffer *buf, distance_t *distances,
 void history_buffer_process(history_buffer *buf, distance_t *distances,
                             bit_writer_t *output);
 void history_buffer_flush(history_buffer *buf, bit_writer_t *output);
+#endif

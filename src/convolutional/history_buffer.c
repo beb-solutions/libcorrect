@@ -1,4 +1,7 @@
 #include "correct/convolutional/history_buffer.h"
+#ifdef HAVE_NEON
+#include "correct/convolutional/neon.h"
+#endif
 
 history_buffer *history_buffer_create(unsigned int min_traceback_length,
                                       unsigned int traceback_group_length,
@@ -45,6 +48,12 @@ uint8_t *history_buffer_get_slice(history_buffer *buf) { return buf->history[buf
 
 shift_register_t history_buffer_search(history_buffer *buf, const distance_t *distances,
                                        unsigned int search_every) {
+#ifdef HAVE_NEON
+    // every order has at least 8 states
+    if (search_every == 1) {
+        return distance_neon_search(distances, buf->num_states);
+    }
+#endif
     shift_register_t bestpath;
     distance_t leasterror = USHRT_MAX;
     // search for a state with the least error
@@ -60,9 +69,13 @@ shift_register_t history_buffer_search(history_buffer *buf, const distance_t *di
 void history_buffer_renormalize(history_buffer *buf, distance_t *distances,
                                 shift_register_t min_register) {
     distance_t min_distance = distances[min_register];
+#ifdef HAVE_NEON
+    distance_neon_subtract(distances, buf->num_states, min_distance);
+#else
     for (shift_register_t i = 0; i < buf->num_states; i++) {
         distances[i] -= min_distance;
     }
+#endif
 }
 
 void history_buffer_traceback(history_buffer *buf, shift_register_t bestpath,

@@ -1,5 +1,12 @@
 set(SRCFILES bit.c history_buffer.c error_buffer.c lookup.c convolutional.c encode.c decode.c)
-add_library(correct-convolutional OBJECT ${SRCFILES})
+if(USE_NEON AND HAVE_NEON)
+    # the tests compare the NEON version with this one
+    add_library(correct-convolutional-portable OBJECT EXCLUDE_FROM_ALL ${SRCFILES})
+    add_library(correct-convolutional OBJECT ${SRCFILES} neon.c)
+    target_compile_definitions(correct-convolutional PRIVATE HAVE_NEON=1)
+else()
+    add_library(correct-convolutional OBJECT ${SRCFILES})
+endif()
 if(HAVE_SSE)
     add_subdirectory(sse)
 endif()

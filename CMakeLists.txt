@@ -57,6 +57,19 @@ if(HAVE_SSE)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -msse4.1")
 endif()
 
+# NEON is part of every AArch64 CPU, so there's no need to run anything on the host
+option(USE_NEON "Use NEON on AArch64" ON)
+if(USE_NEON)
+  check_c_source_compiles("
+    #if !defined(__aarch64__) || defined(__AARCH64EB__)
+    #error little endian AArch64 only
+    #endif
+    #include <arm_neon.h>
+    int main() {
+      return vminvq_u16(vdupq_n_u16(0)) + __builtin_ctzll(1);
+    }" HAVE_NEON)
+endif()
+
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN 1)
 set(LIBRARY_OUTPUT_PATH ${PROJECT_BINARY_DIR}/lib)
