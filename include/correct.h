@@ -10,6 +10,9 @@ typedef ptrdiff_t ssize_t;
 #endif
 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Convolutional Codes
 
@@ -288,6 +291,10 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
  * used for any functions after this call.
  */
 void correct_reed_solomon_destroy(correct_reed_solomon *rs);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 
