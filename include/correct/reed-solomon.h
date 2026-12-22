@@ -31,6 +31,10 @@ typedef struct {
     unsigned int order;
 } polynomial_t;
 
+#define CORRECT_RS_NO_LOCATION 256
+
+struct reed_solomon_neon;
+
 struct correct_reed_solomon {
     size_t block_length;
     size_t message_length;
@@ -60,6 +64,10 @@ struct correct_reed_solomon {
 
     field_logarithm_t **element_exp;
 
+    // position of the error for every reciprocal of an error root
+    // CORRECT_RS_NO_LOCATION if there is none
+    uint16_t *error_location_lut;
+
     // scratch
     // (do no allocations at steady state)
 
@@ -72,5 +80,7 @@ struct correct_reed_solomon {
     polynomial_t init_from_roots_scratch[2];
     bool has_init_decode;
 
+    // tables of the NEON version, NULL if it isn't used
+    struct reed_solomon_neon *neon;
 };
 #endif

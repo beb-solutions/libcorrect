@@ -26,6 +26,10 @@ libcorrect uses CMake, which allows for out-of-source builds. To get started, ma
 
 If you are on a host which has `<x86intrin.h>` available, then libcorrect will automatically build its SSE version as well. The SSE headers are provided under `<correct-sse.h>`. For now, it is on the caller of this code to ensure that SSE is available and can be used. libcorrect requires SSE functions up to and including SSE4.
 
+On 64-bit ARM, libcorrect uses NEON automatically. This doesn't change the API or the results. Pass `-DUSE_NEON=OFF` to cmake if you'd like to build the portable version instead.
+
+Run `make benchmark && ./benchmarks/benchmark` to measure the throughput on your machine.
+
 If you have any questions or problems with libcorrect, do not hesitate to open an issue.
 
 -----------

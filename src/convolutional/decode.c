@@ -1,4 +1,7 @@
 #include "correct/convolutional/convolutional.h"
+#ifdef HAVE_NEON
+#include "correct/convolutional/neon.h"
+#endif
 
 void conv_decode_print_iter(correct_convolutional *conv, unsigned int iter,
                             unsigned int winner_index) {
@@ -54,6 +57,12 @@ void convolutional_decode_warmup(correct_convolutional *conv, unsigned int sets,
 
 void convolutional_decode_inner(correct_convolutional *conv, unsigned int sets,
                                 const uint8_t *soft) {
+#ifdef HAVE_NEON
+    if (conv->neon_masks) {
+        convolutional_neon_decode_inner(conv, sets, soft);
+        return;
+    }
+#endif
     shift_register_t highbit = 1 << (conv->order - 1);
     for (unsigned int i = conv->order - 1; i < (sets - conv->order + 1); i++) {
         distance_t *distances = conv->distances;
@@ -242,6 +251,13 @@ void _convolutional_decode_init(correct_convolutional *conv, unsigned int min_tr
                                                  conv->numstates / 2, 1 << (conv->order - 1));
 
     conv->errors = error_buffer_create(conv->numstates);
+
+    conv->neon_masks = NULL;
+#ifdef HAVE_NEON
+    if (conv->order >= CORRECT_MIN_ORDER_NEON) {
+        conv->neon_masks = convolutional_neon_masks_create(conv);
+    }
+#endif
 }
 
 // how many sets do we have to process in order to decode a message of this length?

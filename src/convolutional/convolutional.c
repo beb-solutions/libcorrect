@@ -50,6 +50,7 @@ void _correct_convolutional_teardown(correct_convolutional *conv) {
         history_buffer_destroy(conv->history_buffer);
         error_buffer_destroy(conv->errors);
         free(conv->distances);
+        free(conv->neon_masks);
     }
 }
 
