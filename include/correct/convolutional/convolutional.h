@@ -18,7 +18,6 @@ struct correct_convolutional {
     bool has_init_decode;
     distance_t *distances;
     pair_lookup_t pair_lookup;
-    soft_measurement_t soft_measurement;
     history_buffer *history_buffer;
     error_buffer_t *errors;
 };
@@ -35,6 +34,7 @@ void convolutional_decode_warmup(correct_convolutional *conv, unsigned int sets,
 void convolutional_decode_inner(correct_convolutional *conv, unsigned int sets,
                                 const uint8_t *soft);
 void convolutional_decode_tail(correct_convolutional *conv, unsigned int sets,
-                               const uint8_t *soft);
+                               unsigned int received_sets, const uint8_t *soft);
+ssize_t convolutional_decode_sets(correct_convolutional *conv, size_t num_encoded_bits);
 #endif
 

@@ -3,6 +3,10 @@
 correct_convolutional_sse *correct_convolutional_sse_create(size_t rate,
                                                             size_t order,
                                                             const polynomial_t *poly) {
+    if (order < CORRECT_MIN_ORDER_SSE) {
+        // the sse decoder works on groups of 32 states
+        return NULL;
+    }
     correct_convolutional_sse *conv = malloc(sizeof(correct_convolutional_sse));
     correct_convolutional *init_conv = _correct_convolutional_init(&conv->base_conv, rate, order, poly);
     if (!init_conv) {

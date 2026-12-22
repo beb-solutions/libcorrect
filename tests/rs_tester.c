@@ -15,12 +15,13 @@ void rs_correct_encode(void *encoder, uint8_t *msg, size_t msg_length,
                                 msg_length, msg_out);
 }
 
-void rs_correct_decode(void *decoder, uint8_t *encoded, size_t encoded_length,
+bool rs_correct_decode(void *decoder, uint8_t *encoded, size_t encoded_length,
                        uint8_t *erasure_locations, size_t erasure_length,
                        uint8_t *msg, size_t pad_length, size_t num_roots) {
-    correct_reed_solomon_decode_with_erasures(
+    ssize_t decoded_length = correct_reed_solomon_decode_with_erasures(
         (correct_reed_solomon *)decoder, encoded, encoded_length,
         erasure_locations, erasure_length, msg);
+    return decoded_length == (ssize_t)(encoded_length - num_roots);
 }
 
 rs_testbench *rs_testbench_create(size_t block_length, size_t min_distance) {
@@ -92,11 +93,11 @@ rs_test_run test_rs_errors(rs_test *test, rs_testbench *testbench, size_t msg_le
         testbench->corrupted_encoded[index] ^= corruption_mask;
     }
 
-    test->decode(test->decoder, testbench->corrupted_encoded, block_length,
-                 testbench->erasure_locations, num_erasures,
-                 testbench->recvmsg, pad_length, testbench->min_distance);
+    bool decoded = test->decode(test->decoder, testbench->corrupted_encoded, block_length,
+                                testbench->erasure_locations, num_erasures,
+                                testbench->recvmsg, pad_length, testbench->min_distance);
 
-    run.output_matches = (bool)(memcmp(testbench->msg, testbench->recvmsg, msg_length) == 0);
+    run.output_matches = decoded && memcmp(testbench->msg, testbench->recvmsg, msg_length) == 0;
 
     return run;
 }

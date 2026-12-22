@@ -10,6 +10,9 @@ typedef ptrdiff_t ssize_t;
 #endif
 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Convolutional Codes
 
@@ -39,7 +42,10 @@ typedef struct correct_convolutional correct_convolutional;
  * with rate 1/2, order 7 and polynomials 0161, 0127, call
  * correct_convolutional_create(2, 7, []correct_convolutional_polynomial_t{0161, 0127});
  *
- * If this call is successful, it returns a non-NULL pointer.
+ * inv_rate must be between 2 and 8, and order must be between 4 and 16.
+ *
+ * If this call is successful, it returns a non-NULL pointer. If the
+ * parameters are not supported, it returns NULL.
  */
 correct_convolutional *correct_convolutional_create(size_t inv_rate, size_t order,
                                                     const correct_convolutional_polynomial_t *poly);
@@ -94,7 +100,9 @@ size_t correct_convolutional_encode(correct_convolutional *conv, const uint8_t *
  * length for msg.
  *
  * This function returns the number of bytes written to msg. If
- * it fails, it returns -1.
+ * it fails, it returns -1. This is also the case if the message is
+ * truncated, i.e. shorter than (order - 1) * inv_rate bits. If it
+ * is long enough but doesn't contain a full byte, 0 is returned.
  */
 ssize_t correct_convolutional_decode(correct_convolutional *conv, const uint8_t *encoded,
                                      size_t num_encoded_bits, uint8_t *msg);
@@ -118,7 +126,9 @@ ssize_t correct_convolutional_decode(correct_convolutional *conv, const uint8_t 
  * length for msg.
  *
  * This function returns the number of bytes written to msg. If
- * it fails, it returns -1.
+ * it fails, it returns -1. This is also the case if the message is
+ * truncated, i.e. shorter than (order - 1) * inv_rate bits. If it
+ * is long enough but doesn't contain a full byte, 0 is returned.
  */
 ssize_t correct_convolutional_decode_soft(correct_convolutional *conv,
                                           const correct_convolutional_soft_t *encoded,
@@ -194,6 +204,9 @@ static const uint16_t correct_rs_primitive_polynomial_ccsds =
  * file. Sane values for first_consecutive_root and
  * generator_root_gap are 1 and 1. Not all combinations of
  * values produce valid codes.
+ *
+ * num_roots must be between 1 and 254, otherwise this function
+ * returns NULL.
  */
 correct_reed_solomon *correct_reed_solomon_create(uint16_t primitive_polynomial,
                                                   uint8_t first_consecutive_root,
@@ -229,6 +242,9 @@ ssize_t correct_reed_solomon_encode(correct_reed_solomon *rs, const uint8_t *msg
  * msg should be long enough to contain a decoded payload for
  * this encoded block.
  *
+ * encoded_length must be at least num_roots and at most 255,
+ * otherwise this function returns -1.
+ *
  * This function returns a positive number of bytes written to msg
  * if it has decoded or -1 if it has encountered an error.
  */
@@ -249,7 +265,8 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
  *
  * erasure_locations shold contain erasure_length items.
  * erasure_length should not exceed the number of parity
- * bytes encoded into this block.
+ * bytes encoded into this block. Repeated locations are ignored,
+ * and locations outside of the block make this function return -1.
  *
  * In most cases, if the block is too corrupted, this function
  * will return -1 and not perform decoding. It is possible but
@@ -258,6 +275,9 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
  *
  * msg should be long enough to contain a decoded payload for
  * this encoded block.
+ *
+ * encoded_length must be at least num_roots and at most 255,
+ * otherwise this function returns -1.
  *
  * This function returns a positive number of bytes written to msg
  * if it has decoded or -1 if it has encountered an error.
@@ -272,6 +292,10 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
  * used for any functions after this call.
  */
 void correct_reed_solomon_destroy(correct_reed_solomon *rs);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

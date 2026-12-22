@@ -5,12 +5,18 @@
 // header signatures derived from found usages of libfec -- some things may be different
 #include <correct.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Reed-Solomon
 void *init_rs_char(int symbol_size, int primitive_polynomial, int first_consecutive_root,
                    int root_gap, int number_roots, unsigned int pad);
 void free_rs_char(void *rs);
 void encode_rs_char(void *rs, const unsigned char *msg, unsigned char *parity);
-void decode_rs_char(void *rs, unsigned char *block, int *erasure_locations, int num_erasures);
+// corrects block in place, returns the number of corrected symbols or -1 if block is uncorrectable
+// unlike libfec, this doesn't write the locations of the corrected symbols to erasure_locations
+int decode_rs_char(void *rs, unsigned char *block, int *erasure_locations, int num_erasures);
 
 // Convolutional Codes
 
@@ -37,6 +43,9 @@ void decode_rs_char(void *rs, unsigned char *block, int *erasure_locations, int 
 #define V615POLYF 064537
 
 // Convolutional Methods
+// a message can be passed to update_viterbi*_blk in several parts. it is decoded as a whole by
+//   chainback_viterbi*, which returns -1 if there aren't enough symbols for n_decoded_bits
+// messages have to start and end with a shift register of 0. the state arguments are ignored
 void *create_viterbi27(int num_decoded_bits);
 int init_viterbi27(void *vit, int _mystery);
 int update_viterbi27_blk(void *vit, unsigned char *encoded_soft, int n_encoded_groups);
@@ -70,5 +79,9 @@ static inline int parity(unsigned int x) {
     x &= 0xf;
     return (0x6996 >> x) & 1;
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

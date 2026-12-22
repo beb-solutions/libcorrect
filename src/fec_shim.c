@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "fec_shim.h"
+#include "correct/reed-solomon.h"
 
 typedef struct {
     correct_reed_solomon *rs;
@@ -17,6 +18,9 @@ void *init_rs_char(int symbol_size, int primitive_polynomial,
                    int first_consecutive_root, int root_gap, int number_roots,
                    unsigned int pad) {
     if (symbol_size != 8) {
+        return NULL;
+    }
+    if (number_roots < 1 || pad >= 255 || (unsigned int)number_roots >= 255 - pad) {
         return NULL;
     }
 
@@ -48,25 +52,50 @@ void encode_rs_char(void *rs, const unsigned char *msg, unsigned char *parity) {
     memcpy(parity, shim->msg_out + shim->msg_length, shim->num_roots);
 }
 
-void decode_rs_char(void *rs, unsigned char *block, int *erasure_locations,
-                    int num_erasures) {
+int decode_rs_char(void *rs, unsigned char *block, int *erasure_locations,
+                   int num_erasures) {
     reed_solomon_shim *shim = (reed_solomon_shim *)rs;
-    for (int i = 0; i < num_erasures; i++) {
-        shim->erasures[i] = (uint8_t)(erasure_locations[i]) - shim->pad;
+    if (num_erasures < 0 || (unsigned int)num_erasures > shim->num_roots) {
+        return -1;
     }
-    correct_reed_solomon_decode_with_erasures(shim->rs, block, shim->block_length,
-                                              shim->erasures, num_erasures,
-                                              block);
+    for (int i = 0; i < num_erasures; i++) {
+        // libfec's locations include the padding, ours don't
+        int location = erasure_locations[i] - (int)shim->pad;
+        if (location < 0 || location >= (int)shim->block_length) {
+            return -1;
+        }
+        shim->erasures[i] = (uint8_t)location;
+    }
+    ssize_t msg_length = correct_reed_solomon_decode_with_erasures(
+        shim->rs, block, shim->block_length, shim->erasures, num_erasures, shim->msg_out);
+    if (msg_length < 0) {
+        return -1;
+    }
+
+    // the decoder leaves the whole corrected block behind, last byte first
+    // use it to correct the parity as well and to count the corrections
+    const uint8_t *corrected = shim->rs->received_polynomial.coeff;
+    int num_corrected = 0;
+    for (unsigned int i = 0; i < shim->block_length; i++) {
+        uint8_t symbol = corrected[shim->block_length - (i + 1)];
+        if (block[i] != symbol) {
+            block[i] = symbol;
+            num_corrected++;
+        }
+    }
+    return num_corrected;
 }
 
 typedef struct {
     correct_convolutional *conv;
     unsigned int rate;
     unsigned int order;
+    // symbols received so far. libcorrect decodes a message as a whole, so we have to
+    // collect all of it before we can start
+    uint8_t *soft;
+    size_t num_groups;
+    size_t max_groups;
     uint8_t *buf;
-    size_t buf_len;
-    uint8_t *read_iter;
-    uint8_t *write_iter;
 } convolutional_shim;
 
 static correct_convolutional_polynomial_t r12k7[] = {V27POLYA, V27POLYB};
@@ -84,24 +113,36 @@ static void *create_viterbi(unsigned int num_decoded_bits, unsigned int rate,
                             unsigned int order,
                             correct_convolutional_polynomial_t *poly) {
     convolutional_shim *shim = malloc(sizeof(convolutional_shim));
+    if (!shim) {
+        return NULL;
+    }
 
-    size_t num_decoded_bytes = (num_decoded_bits % 8)
-                                   ? (num_decoded_bits / 8 + 1)
-                                   : num_decoded_bits / 8;
+    size_t num_decoded_bytes = ((size_t)num_decoded_bits + 7) / 8;
 
     shim->rate = rate;
     shim->order = order;
-    shim->buf = malloc(num_decoded_bytes);
-    shim->buf_len = num_decoded_bytes;
+    // the message is followed by order - 1 groups which flush the shift register
+    shim->max_groups = 8 * num_decoded_bytes + (order - 1);
+    shim->num_groups = 0;
+    shim->soft = malloc(shim->max_groups * rate);
+    shim->buf = malloc(num_decoded_bytes + 1);
     shim->conv = correct_convolutional_create(rate, order, poly);
-    shim->read_iter = shim->buf;
-    shim->write_iter = shim->buf;
+    if (!shim->soft || !shim->buf || !shim->conv) {
+        if (shim->conv) {
+            correct_convolutional_destroy(shim->conv);
+        }
+        free(shim->soft);
+        free(shim->buf);
+        free(shim);
+        return NULL;
+    }
 
     return shim;
 }
 
 static void delete_viterbi(void *vit) {
     convolutional_shim *shim = (convolutional_shim *)vit;
+    free(shim->soft);
     free(shim->buf);
     correct_convolutional_destroy(shim->conv);
     free(shim);
@@ -109,53 +150,52 @@ static void delete_viterbi(void *vit) {
 
 static void init_viterbi(void *vit) {
     convolutional_shim *shim = (convolutional_shim *)vit;
-    shim->read_iter = shim->buf;
-    shim->write_iter = shim->buf;
+    shim->num_groups = 0;
 }
 
-static void update_viterbi_blk(void *vit, const unsigned char *encoded_soft,
-                               unsigned int num_encoded_groups) {
+static int update_viterbi_blk(void *vit, const unsigned char *encoded_soft,
+                              int num_encoded_groups) {
     convolutional_shim *shim = (convolutional_shim *)vit;
+    if (num_encoded_groups < 0) {
+        return -1;
+    }
 
     // don't overwrite our buffer
-    size_t rem = (shim->buf + shim->buf_len) - shim->write_iter;
-    size_t rem_bits = 8 * rem;
-    // this math isn't very clear
-    // here we sort of do the opposite of what liquid-dsp does
-    size_t n_write_bits = num_encoded_groups - (shim->order - 1);
-    if (n_write_bits > rem_bits) {
-        size_t reduction = n_write_bits - rem_bits;
-        num_encoded_groups -= reduction;
-        n_write_bits -= reduction;
+    size_t groups = num_encoded_groups;
+    size_t rem = shim->max_groups - shim->num_groups;
+    if (groups > rem) {
+        groups = rem;
     }
 
-    // what if n_write_bits isn't a multiple of 8?
-    // libcorrect can't start and stop at arbitrary indices...
-    correct_convolutional_decode_soft(
-        shim->conv, encoded_soft, num_encoded_groups * shim->rate, shim->write_iter);
-    shim->write_iter += n_write_bits / 8;
+    memcpy(shim->soft + shim->num_groups * shim->rate, encoded_soft, groups * shim->rate);
+    shim->num_groups += groups;
+    return 0;
 }
 
-static void chainback_viterbi(void *vit, unsigned char *decoded,
-                              unsigned int num_decoded_bits) {
+static int chainback_viterbi(void *vit, unsigned char *decoded,
+                             unsigned int num_decoded_bits) {
     convolutional_shim *shim = (convolutional_shim *)vit;
+    size_t flush_groups = shim->order - 1;
 
-    // num_decoded_bits not a multiple of 8?
-    // this is a similar problem to update_viterbi_blk
-    // although here we could actually resolve a non-multiple of 8
-    size_t rem = shim->write_iter - shim->read_iter;
-    size_t rem_bits = 8 * rem;
-
-    if (num_decoded_bits > rem_bits) {
-        num_decoded_bits = rem_bits;
+    if (shim->num_groups < flush_groups + num_decoded_bits) {
+        // we haven't received that many bits
+        return -1;
     }
 
-    size_t num_decoded_bytes = (num_decoded_bits % 8)
-                                   ? (num_decoded_bits / 8 + 1)
-                                   : num_decoded_bits / 8;
-    memcpy(decoded, shim->read_iter, num_decoded_bytes);
+    // libcorrect only decodes full bytes. once the shift register is flushed, the encoder
+    // would continue with 0s, so we can fill up the last byte with these
+    size_t groups = shim->num_groups;
+    while ((groups - flush_groups) % 8) {
+        memset(shim->soft + groups * shim->rate, 0, shim->rate);
+        groups++;
+    }
 
-    shim->read_iter += num_decoded_bytes;
+    if (correct_convolutional_decode_soft(shim->conv, shim->soft, groups * shim->rate,
+                                          shim->buf) < 0) {
+        return -1;
+    }
+    memcpy(decoded, shim->buf, ((size_t)num_decoded_bits + 7) / 8);
+    return 0;
 }
 
 /* Rate 1/2, k = 7 */
@@ -172,14 +212,12 @@ int init_viterbi27(void *vit, int _) {
 
 int update_viterbi27_blk(void *vit, unsigned char *encoded_soft,
                          int num_encoded_groups) {
-    update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
-    return 0;
+    return update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
 }
 
 int chainback_viterbi27(void *vit, unsigned char *decoded,
                         unsigned int num_decoded_bits, unsigned int _) {
-    chainback_viterbi(vit, decoded, num_decoded_bits);
-    return 0;
+    return chainback_viterbi(vit, decoded, num_decoded_bits);
 }
 
 /* Rate 1/2, k = 9 */
@@ -196,14 +234,12 @@ int init_viterbi29(void *vit, int _) {
 
 int update_viterbi29_blk(void *vit, unsigned char *encoded_soft,
                          int num_encoded_groups) {
-    update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
-    return 0;
+    return update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
 }
 
 int chainback_viterbi29(void *vit, unsigned char *decoded,
                         unsigned int num_decoded_bits, unsigned int _) {
-    chainback_viterbi(vit, decoded, num_decoded_bits);
-    return 0;
+    return chainback_viterbi(vit, decoded, num_decoded_bits);
 }
 
 /* Rate 1/3, k = 9 */
@@ -220,14 +256,12 @@ int init_viterbi39(void *vit, int _) {
 
 int update_viterbi39_blk(void *vit, unsigned char *encoded_soft,
                          int num_encoded_groups) {
-    update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
-    return 0;
+    return update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
 }
 
 int chainback_viterbi39(void *vit, unsigned char *decoded,
                         unsigned int num_decoded_bits, unsigned int _) {
-    chainback_viterbi(vit, decoded, num_decoded_bits);
-    return 0;
+    return chainback_viterbi(vit, decoded, num_decoded_bits);
 }
 
 /* Rate 1/6, k = 15 */
@@ -244,12 +278,10 @@ int init_viterbi615(void *vit, int _) {
 
 int update_viterbi615_blk(void *vit, unsigned char *encoded_soft,
                           int num_encoded_groups) {
-    update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
-    return 0;
+    return update_viterbi_blk(vit, encoded_soft, num_encoded_groups);
 }
 
 int chainback_viterbi615(void *vit, unsigned char *decoded,
                          unsigned int num_decoded_bits, unsigned int _) {
-    chainback_viterbi(vit, decoded, num_decoded_bits);
-    return 0;
+    return chainback_viterbi(vit, decoded, num_decoded_bits);
 }

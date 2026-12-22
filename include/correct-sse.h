@@ -2,12 +2,18 @@
 #define CORRECT_SSE_H
 #include <correct.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct correct_convolutional_sse;
 typedef struct correct_convolutional_sse correct_convolutional_sse;
 
 /* SSE versions of libcorrect's convolutional encoder/decoder.
  * These instances should not be used with the non-sse functions,
  * and non-sse instances should not be used with the sse functions.
+ *
+ * The sse version requires an order of at least 6.
  */
 
 correct_convolutional_sse *correct_convolutional_sse_create(
@@ -26,5 +32,9 @@ ssize_t correct_convolutional_sse_decode(correct_convolutional_sse *conv, const 
 ssize_t correct_convolutional_sse_decode_soft(correct_convolutional_sse *conv,
                                               const correct_convolutional_soft_t *encoded,
                                               size_t num_encoded_bits, uint8_t *msg);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
