@@ -14,16 +14,9 @@ static void convolutional_sse_decode_inner(correct_convolutional_sse *sse_conv, 
         // lasterrors are the aggregate bit errors for the states of
         // shiftregister for the previous time slice
         if (soft) {
-            if (conv->soft_measurement == CORRECT_SOFT_LINEAR) {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_linear(j, soft + i * conv->rate, conv->rate);
-                }
-            } else {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_quadratic(j, soft + i * conv->rate, conv->rate);
-                }
+            for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
+                distances[j] =
+                    metric_soft_distance_linear(j, soft + i * conv->rate, conv->rate);
             }
         } else {
             unsigned int out = bit_reader_read(conv->bit_reader, conv->rate);

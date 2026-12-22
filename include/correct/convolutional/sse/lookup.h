@@ -5,19 +5,6 @@
 #include <x86intrin.h>
 #endif
 
-typedef unsigned int distance_quad_key_t;
-typedef unsigned int output_quad_t;
-typedef uint64_t distance_quad_t;
-
-typedef struct {
-    distance_quad_key_t *keys;
-    output_quad_t *outputs;
-    output_quad_t output_mask;
-    unsigned int output_width;
-    size_t outputs_len;
-    distance_quad_t *distances;
-} quad_lookup_t;
-
 typedef uint16_t distance_oct_key_t;
 typedef uint64_t output_oct_t;
 typedef uint64_t distance_oct_t;
@@ -31,11 +18,6 @@ typedef struct {
     distance_oct_t *distances;
 } oct_lookup_t;
 
-quad_lookup_t quad_lookup_create(unsigned int rate,
-                                 unsigned int order,
-                                 const unsigned int *table);
-void quad_lookup_destroy(quad_lookup_t quads);
-void quad_lookup_fill_distance(quad_lookup_t quads, distance_t *distances);
 distance_oct_key_t oct_lookup_find_key(output_oct_t *outputs, output_oct_t out, size_t num_keys);
 oct_lookup_t oct_lookup_create(unsigned int rate,
                                  unsigned int order,

@@ -41,13 +41,8 @@ void convolutional_decode_warmup(correct_convolutional *conv, unsigned int sets,
             unsigned int last = j >> 1;
             distance_t dist;
             if (soft) {
-                if (conv->soft_measurement == CORRECT_SOFT_LINEAR) {
-                    dist = metric_soft_distance_linear(conv->table[j], soft + i * conv->rate,
-                                                       conv->rate);
-                } else {
-                    dist = metric_soft_distance_quadratic(conv->table[j], soft + i * conv->rate,
-                                                          conv->rate);
-                }
+                dist = metric_soft_distance_linear(conv->table[j], soft + i * conv->rate,
+                                                   conv->rate);
             } else {
                 dist = metric_distance(conv->table[j], out);
             }
@@ -65,16 +60,9 @@ void convolutional_decode_inner(correct_convolutional *conv, unsigned int sets,
         // lasterrors are the aggregate bit errors for the states of shiftregister for the previous
         // time slice
         if (soft) {
-            if (conv->soft_measurement == CORRECT_SOFT_LINEAR) {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_linear(j, soft + i * conv->rate, conv->rate);
-                }
-            } else {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] =
-                        metric_soft_distance_quadratic(j, soft + i * conv->rate, conv->rate);
-                }
+            for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
+                distances[j] =
+                    metric_soft_distance_linear(j, soft + i * conv->rate, conv->rate);
             }
         } else {
             unsigned int out = bit_reader_read(conv->bit_reader, conv->rate);
@@ -192,14 +180,8 @@ void convolutional_decode_tail(correct_convolutional *conv, unsigned int sets,
         distance_t *distances = conv->distances;
         if (soft) {
             const uint8_t *soft_set = (i < received_sets) ? soft + i * conv->rate : zeros;
-            if (conv->soft_measurement == CORRECT_SOFT_LINEAR) {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] = metric_soft_distance_linear(j, soft_set, conv->rate);
-                }
-            } else {
-                for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
-                    distances[j] = metric_soft_distance_quadratic(j, soft_set, conv->rate);
-                }
+            for (unsigned int j = 0; j < 1 << (conv->rate); j++) {
+                distances[j] = metric_soft_distance_linear(j, soft_set, conv->rate);
             }
         } else {
             unsigned int out =
@@ -254,8 +236,6 @@ void _convolutional_decode_init(correct_convolutional *conv, unsigned int min_tr
 
     conv->distances = calloc(1 << (conv->rate), sizeof(distance_t));
     conv->pair_lookup = pair_lookup_create(conv->rate, conv->order, conv->table);
-
-    conv->soft_measurement = CORRECT_SOFT_LINEAR;
 
     // we limit history to go back as far as 5 * the order of our polynomial
     conv->history_buffer = history_buffer_create(min_traceback, traceback_length, renormalize_interval,

@@ -24,9 +24,4 @@ static const soft_t soft_max = UINT8_MAX;
 
 typedef uint16_t distance_t;
 static const distance_t distance_max = UINT16_MAX;
-
-typedef enum {
-    CORRECT_SOFT_LINEAR,
-    CORRECT_SOFT_QUADRATIC,
-} soft_measurement_t;
 #endif
