@@ -113,6 +113,29 @@ static void test_rs_truncated(void) {
     correct_reed_solomon_destroy(rs);
 }
 
+static void test_rs_erasure_locations(void) {
+    correct_reed_solomon *rs = rs_create(8);
+    uint8_t msg[50], block[58], out[50];
+    for (size_t i = 0; i < sizeof(msg); i++) {
+        msg[i] = (uint8_t)(i * 3);
+    }
+    correct_reed_solomon_encode(rs, msg, sizeof(msg), block);
+    block[5] ^= 9;
+    block[20] ^= 0x80;
+
+    uint8_t repeated[] = {5, 5, 20, 5};
+    ssize_t res = correct_reed_solomon_decode_with_erasures(rs, block, sizeof(block), repeated,
+                                                            sizeof(repeated), out);
+    CHECK(res == sizeof(msg) && memcmp(msg, out, sizeof(msg)) == 0,
+          "repeated erasure: returned %zd", res);
+
+    uint8_t outside[] = {5, 58};
+    res = correct_reed_solomon_decode_with_erasures(rs, block, sizeof(block), outside,
+                                                    sizeof(outside), out);
+    CHECK(res == -1, "erasure outside of the block: returned %zd", res);
+    correct_reed_solomon_destroy(rs);
+}
+
 static void test_rs_encode_length(void) {
     correct_reed_solomon *rs = rs_create(8);
     uint8_t msg[247] = {0}, block[255];
@@ -291,6 +314,7 @@ int main(void) {
     test_rs_shortened_uncorrectable(100, 8, 0);
 
     test_rs_truncated();
+    test_rs_erasure_locations();
 
     test_rs_encode_length();
 

@@ -265,7 +265,8 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
  *
  * erasure_locations shold contain erasure_length items.
  * erasure_length should not exceed the number of parity
- * bytes encoded into this block.
+ * bytes encoded into this block. Repeated locations are ignored,
+ * and locations outside of the block make this function return -1.
  *
  * In most cases, if the block is too corrupted, this function
  * will return -1 and not perform decoding. It is possible but

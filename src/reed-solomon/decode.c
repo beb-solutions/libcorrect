@@ -447,10 +447,24 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
         rs->received_polynomial.coeff[i + encoded_length] = 0;
     }
 
+    unsigned int num_erasures = 0;
     for (unsigned int i = 0; i < erasure_length; i++) {
+        if (erasure_locations[i] >= encoded_length) {
+            return -1;
+        }
         // remap the coordinates of the erasures
-        rs->error_locations[i] = rs->block_length - (erasure_locations[i] + pad_length + 1);
+        field_logarithm_t location = rs->block_length - (erasure_locations[i] + pad_length + 1);
+        // every location may only be used once in the erasure locator
+        bool duplicate = false;
+        for (unsigned int j = 0; j < num_erasures; j++) {
+            duplicate = duplicate || rs->error_locations[j] == location;
+        }
+        if (!duplicate) {
+            rs->error_locations[num_erasures] = location;
+            num_erasures++;
+        }
     }
+    erasure_length = num_erasures;
 
     reed_solomon_find_error_roots_from_locations(rs->field, rs->generator_root_gap, rs->error_locations,
                                                  rs->error_roots, erasure_length);
