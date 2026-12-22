@@ -156,7 +156,8 @@ void bit_writer_write_bitlist_reversed(bit_writer_t *w, uint8_t *l, size_t len) 
 
 void bit_writer_flush_byte(bit_writer_t *w) {
     if (w->current_byte_len != 0) {
-        w->current_byte <<= (8 - w->current_byte_len);
+        // current_byte has already been shifted to make room for the next bit
+        w->current_byte <<= (7 - w->current_byte_len);
         w->bytes[w->byte_index] = w->current_byte;
         w->byte_index++;
         w->current_byte_len = 0;

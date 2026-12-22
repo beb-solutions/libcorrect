@@ -169,6 +169,35 @@ static void test_conv_parameters(void) {
     }
 }
 
+static unsigned int read_bit(const uint8_t *bytes, size_t index) {
+    return (bytes[index / 8] >> (7 - index % 8)) & 1;
+}
+
+// compare the encoder to a straightforward implementation, bit by bit
+static void test_conv_encode(size_t rate, size_t order) {
+    correct_convolutional_polynomial_t poly[8];
+    fill_poly(poly, rate, order);
+    correct_convolutional *conv = correct_convolutional_create(rate, order, poly);
+    uint8_t msg[] = {0x5a, 0x01, 0xff}, encoded[256];
+    size_t msg_bits = 8 * sizeof(msg);
+    size_t encoded_bits = correct_convolutional_encode(conv, msg, sizeof(msg), encoded);
+
+    size_t wrong = 0;
+    unsigned int state = 0;
+    for (size_t i = 0; i * rate < encoded_bits; i++) {
+        state = (state << 1) | (i < msg_bits ? read_bit(msg, i) : 0);
+        for (size_t j = 0; j < rate; j++) {
+            unsigned int expected = 0;
+            for (size_t k = 0; k < order; k++) {
+                expected ^= ((state & poly[j]) >> k) & 1;
+            }
+            wrong += read_bit(encoded, i * rate + j) != expected;
+        }
+    }
+    CHECK(wrong == 0, "rate %zu order %zu: %zu bits encoded wrong", rate, order, wrong);
+    correct_convolutional_destroy(conv);
+}
+
 int main(void) {
     srand(1);
 
@@ -189,6 +218,12 @@ int main(void) {
 
     test_rs_parameters();
     test_conv_parameters();
+
+    for (size_t rate = 2; rate <= 8; rate++) {
+        for (size_t order = 4; order <= 16; order++) {
+            test_conv_encode(rate, order);
+        }
+    }
 
     if (failures) {
         printf("%d checks failed\n", failures);
