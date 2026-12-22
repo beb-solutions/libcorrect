@@ -39,6 +39,9 @@ int decode_rs_char(void *rs, unsigned char *block, int *erasure_locations, int n
 #define V615POLYF 064537
 
 // Convolutional Methods
+// a message can be passed to update_viterbi*_blk in several parts. it is decoded as a whole by
+//   chainback_viterbi*, which returns -1 if there aren't enough symbols for n_decoded_bits
+// messages have to start and end with a shift register of 0. the state arguments are ignored
 void *create_viterbi27(int num_decoded_bits);
 int init_viterbi27(void *vit, int _mystery);
 int update_viterbi27_blk(void *vit, unsigned char *encoded_soft, int n_encoded_groups);
