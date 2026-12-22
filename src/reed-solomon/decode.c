@@ -134,6 +134,10 @@ bool reed_solomon_factorize_error_locator(field_t field, unsigned int num_skip, 
         // b) we have precomputed the error locator polynomial in log form, which
         //   helps reduce some lookups that would be done here
         if (!polynomial_eval_log_lut(field, locator_log, element_exp[i])) {
+            if (root == locator_log.order + num_skip) {
+                // a polynomial can't have more roots than its order
+                return false;
+            }
             roots[root] = (field_element_t)i;
             root++;
         }
@@ -282,14 +286,15 @@ void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
         polynomial_build_exp_lut(rs->field, rs->generator_roots[i], rs->block_length - 1, rs->generator_root_exp[i]);
     }
 
-    // calculate and store the first min_distance powers of every element in the field
-    // we would have to do this for chien search anyway, and its size is only 256 * min_distance bytes
+    // calculate and store the powers 0 to min_distance of every element in the field
+    // the error locator can have order min_distance, so we need min_distance + 1 powers
+    // we would have to do this for chien search anyway, and its size is only 256 * (min_distance + 1) bytes
     // for min_distance = 32 this is 8k of memory, a pittance for the speedup we receive in exchange
     // we also get to reuse this work during error value calculation
     rs->element_exp = malloc(256 * sizeof(field_logarithm_t *));
     for (field_operation_t i = 0; i < 256; i++) {
-        rs->element_exp[i] = malloc(rs->min_distance * sizeof(field_logarithm_t));
-        polynomial_build_exp_lut(rs->field, i, rs->min_distance - 1, rs->element_exp[i]);
+        rs->element_exp[i] = malloc((rs->min_distance + 1) * sizeof(field_logarithm_t));
+        polynomial_build_exp_lut(rs->field, i, rs->min_distance, rs->element_exp[i]);
     }
 
     rs->init_from_roots_scratch[0] = polynomial_create(rs->min_distance);
@@ -342,6 +347,10 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
     }
 
     unsigned int order = reed_solomon_find_error_locator(rs, 0);
+    if (2 * order > rs->min_distance) {
+        // more errors than this code can correct
+        return -1;
+    }
     // XXX fix this vvvv
     rs->error_locator.order = order;
 
@@ -452,6 +461,11 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     }
 
     unsigned int order = reed_solomon_find_error_locator(rs, erasure_length);
+    if (2 * order > rs->min_distance - erasure_length) {
+        // more errors than this code can correct on top of the erasures
+        free(syndrome_copy);
+        return -1;
+    }
     // XXX fix this vvvv
     rs->error_locator.order = order;
 
