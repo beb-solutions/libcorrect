@@ -110,6 +110,17 @@ static void test_rs_truncated(void) {
     correct_reed_solomon_destroy(rs);
 }
 
+static void test_rs_encode_length(void) {
+    correct_reed_solomon *rs = rs_create(8);
+    uint8_t msg[247] = {0}, block[255];
+    size_t lengths[] = {0, 20, 247};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        ssize_t res = correct_reed_solomon_encode(rs, msg, lengths[i], block);
+        CHECK(res == (ssize_t)lengths[i] + 8, "msg_length %zu: returned %zd", lengths[i], res);
+    }
+    correct_reed_solomon_destroy(rs);
+}
+
 int main(void) {
     srand(1);
 
@@ -125,6 +136,8 @@ int main(void) {
     test_rs_shortened_uncorrectable(100, 8, 0);
 
     test_rs_truncated();
+
+    test_rs_encode_length();
 
     if (failures) {
         printf("%d checks failed\n", failures);

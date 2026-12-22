@@ -30,5 +30,5 @@ ssize_t correct_reed_solomon_encode(correct_reed_solomon *rs, const uint8_t *msg
         encoded[msg_length + i] = rs->encoded_remainder.coeff[rs->min_distance - (i + 1)];
     }
 
-    return rs->block_length;
+    return msg_length + rs->min_distance;
 }
