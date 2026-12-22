@@ -63,4 +63,3 @@ set(all_test_runners ${all_test_runners} edge_cases_shim_test_runner)
 
 add_custom_target(test_runners DEPENDS ${all_test_runners})
 add_custom_target(check COMMAND ${CMAKE_CTEST_COMMAND} DEPENDS test_runners)
-enable_testing()
