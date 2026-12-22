@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "correct.h"
+#ifdef HAVE_SSE
+#include "correct-sse.h"
+#endif
 #include "correct/reed-solomon.h"
 #include "correct/reed-solomon/field.h"
 
@@ -121,6 +124,51 @@ static void test_rs_encode_length(void) {
     correct_reed_solomon_destroy(rs);
 }
 
+static void test_rs_parameters(void) {
+    CHECK(!rs_create(0), "0 roots accepted");
+    CHECK(!rs_create(255), "255 roots accepted");
+    size_t valid[] = {1, 254};
+    for (size_t i = 0; i < 2; i++) {
+        correct_reed_solomon *rs = rs_create(valid[i]);
+        CHECK(rs, "%zu roots rejected", valid[i]);
+        if (rs) {
+            correct_reed_solomon_destroy(rs);
+        }
+    }
+}
+
+// first and last coefficient are set, the others are arbitrary
+static void fill_poly(correct_convolutional_polynomial_t *poly, size_t rate, size_t order) {
+    static const uint16_t bits[] = {0x5b5a, 0x2cd2, 0x6f36, 0x3a9c, 0x71e6, 0x1d74, 0x4eb8, 0x65ca};
+    for (size_t i = 0; i < rate; i++) {
+        unsigned int high = 1u << (order - 1);
+        poly[i] = (uint16_t)(high | 1 | (bits[i % 8] & (high - 1)));
+    }
+}
+
+static void test_conv_parameters(void) {
+    correct_convolutional_polynomial_t poly[16];
+    for (size_t rate = 0; rate <= 16; rate++) {
+        for (size_t order = 0; order <= 40; order++) {
+            fill_poly(poly, rate, (order < 1 || order > 16) ? 16 : order);
+            bool expected = rate >= 2 && rate <= 8 && order >= 4 && order <= 16;
+            correct_convolutional *conv = correct_convolutional_create(rate, order, poly);
+            CHECK(!!conv == expected, "rate %zu order %zu: created=%d", rate, order, !!conv);
+            if (conv) {
+                correct_convolutional_destroy(conv);
+            }
+#ifdef HAVE_SSE
+            correct_convolutional_sse *sse = correct_convolutional_sse_create(rate, order, poly);
+            expected = expected && order >= 6;
+            CHECK(!!sse == expected, "sse rate %zu order %zu: created=%d", rate, order, !!sse);
+            if (sse) {
+                correct_convolutional_sse_destroy(sse);
+            }
+#endif
+        }
+    }
+}
+
 int main(void) {
     srand(1);
 
@@ -138,6 +186,9 @@ int main(void) {
     test_rs_truncated();
 
     test_rs_encode_length();
+
+    test_rs_parameters();
+    test_conv_parameters();
 
     if (failures) {
         printf("%d checks failed\n", failures);

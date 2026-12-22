@@ -8,6 +8,8 @@ typedef struct correct_convolutional_sse correct_convolutional_sse;
 /* SSE versions of libcorrect's convolutional encoder/decoder.
  * These instances should not be used with the non-sse functions,
  * and non-sse instances should not be used with the sse functions.
+ *
+ * The sse version requires an order of at least 6.
  */
 
 correct_convolutional_sse *correct_convolutional_sse_create(

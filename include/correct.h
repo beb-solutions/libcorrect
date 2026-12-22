@@ -39,7 +39,10 @@ typedef struct correct_convolutional correct_convolutional;
  * with rate 1/2, order 7 and polynomials 0161, 0127, call
  * correct_convolutional_create(2, 7, []correct_convolutional_polynomial_t{0161, 0127});
  *
- * If this call is successful, it returns a non-NULL pointer.
+ * inv_rate must be between 2 and 8, and order must be between 4 and 16.
+ *
+ * If this call is successful, it returns a non-NULL pointer. If the
+ * parameters are not supported, it returns NULL.
  */
 correct_convolutional *correct_convolutional_create(size_t inv_rate, size_t order,
                                                     const correct_convolutional_polynomial_t *poly);
@@ -194,6 +197,9 @@ static const uint16_t correct_rs_primitive_polynomial_ccsds =
  * file. Sane values for first_consecutive_root and
  * generator_root_gap are 1 and 1. Not all combinations of
  * values produce valid codes.
+ *
+ * num_roots must be between 1 and 254, otherwise this function
+ * returns NULL.
  */
 correct_reed_solomon *correct_reed_solomon_create(uint16_t primitive_polynomial,
                                                   uint8_t first_consecutive_root,

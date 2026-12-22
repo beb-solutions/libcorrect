@@ -5,14 +5,14 @@
 correct_convolutional *_correct_convolutional_init(correct_convolutional *conv,
                                                    size_t rate, size_t order,
                                                    const polynomial_t *poly) {
-    if (order > 8 * sizeof(shift_register_t)) {
+    if (order < CORRECT_MIN_ORDER || order > 8 * sizeof(polynomial_t)) {
         // XXX turn this into an error code
-        // printf("order must be smaller than 8 * sizeof(shift_register_t)\n");
+        // the decoder works on groups of 8 states, and polynomials are 16 bits wide
         return NULL;
     }
-    if (rate < 2) {
+    if (rate < 2 || rate > CORRECT_MAX_RATE) {
         // XXX turn this into an error code
-        // printf("rate must be 2 or greater\n");
+        // the bit reader and writer handle one byte per set at most
         return NULL;
     }
 

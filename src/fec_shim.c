@@ -19,6 +19,9 @@ void *init_rs_char(int symbol_size, int primitive_polynomial,
     if (symbol_size != 8) {
         return NULL;
     }
+    if (number_roots < 1 || pad >= 255 || (unsigned int)number_roots >= 255 - pad) {
+        return NULL;
+    }
 
     reed_solomon_shim *shim = malloc(sizeof(reed_solomon_shim));
 
